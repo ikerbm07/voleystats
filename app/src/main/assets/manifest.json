@@ -1,0 +1,16 @@
+{
+  "name": "VoleyStats",
+  "short_name": "VoleyStats",
+  "description": "Estadísticas de voleibol en directo para partido y entreno",
+  "lang": "es",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0e1620",
+  "theme_color": "#0e1620",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
