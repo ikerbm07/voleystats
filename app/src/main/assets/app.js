@@ -38,20 +38,61 @@ function vibrate(ms = 18) {
   try { if (window.AndroidBridge) AndroidBridge.vibrate(ms); else if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* sin vibración */ }
 }
 
-/* ---------- Almacenamiento ---------- */
+/* ---------- Almacenamiento ----------
+   Varios equipos: 'vs_teams' guarda la lista y el equipo activo.
+   Cada equipo tiene su plantilla y su lista de sesiones en su propia clave
+   (el primer equipo sigue en 'vs_meta' para conservar los datos de siempre). */
+const metaKey = id => id === 'main' ? 'vs_meta' : 'vs_meta_' + id;
 const Store = {
   meta: null,
+  teams: null,
   cache: {},
+  read(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } },
   load() {
-    let m = null;
-    try { m = JSON.parse(localStorage.getItem('vs_meta')); } catch (e) { m = null; }
-    this.meta = m || { team: 'Mi equipo', players: [], sessions: [] };
+    this.teams = this.read('vs_teams');
+    if (!this.teams || !this.teams.list || !this.teams.list.length) {
+      const m = this.read('vs_meta');
+      this.teams = { cur: 'main', list: [{ id: 'main', name: (m && m.team) || 'Mi equipo' }] };
+      this.write('vs_teams', this.teams);
+    }
+    if (!this.teams.list.some(t => t.id === this.teams.cur)) this.teams.cur = this.teams.list[0].id;
+    this.loadTeam(this.teams.cur);
+  },
+  loadTeam(id) {
+    const t = this.teams.list.find(x => x.id === id);
+    this.meta = this.read(metaKey(id)) || { team: t ? t.name : 'Mi equipo', players: [], sessions: [] };
+  },
+  switchTeam(id) {
+    this.teams.cur = id;
+    this.write('vs_teams', this.teams);
+    this.loadTeam(id);
+  },
+  addTeam(name) {
+    const id = uid();
+    this.teams.list.push({ id, name });
+    this.write(metaKey(id), { team: name, players: [], sessions: [] });
+    this.switchTeam(id);
+    return id;
+  },
+  renameTeam(name) {
+    this.meta.team = name; this.saveMeta();
+  },
+  deleteTeam(id) {
+    const m = this.read(metaKey(id));
+    for (const s of (m && m.sessions) || []) { localStorage.removeItem('vs_s_' + s.id); delete this.cache[s.id]; }
+    localStorage.removeItem(metaKey(id));
+    this.teams.list = this.teams.list.filter(t => t.id !== id);
+    this.switchTeam(this.teams.list[0].id);
   },
   write(key, val) {
     try { localStorage.setItem(key, JSON.stringify(val)); }
     catch (e) { toast('⚠ No se pudo guardar: memoria llena. Haz copia y borra sesiones antiguas.', 'bad'); }
   },
-  saveMeta() { this.write('vs_meta', this.meta); },
+  saveMeta() {
+    this.write(metaKey(this.teams.cur), this.meta);
+    const t = this.teams.list.find(x => x.id === this.teams.cur);
+    if (t && t.name !== this.meta.team) { t.name = this.meta.team; this.write('vs_teams', this.teams); }
+  },
   get(id) {
     if (!(id in this.cache)) {
       try { this.cache[id] = JSON.parse(localStorage.getItem('vs_s_' + id)); } catch (e) { this.cache[id] = null; }
@@ -229,8 +270,10 @@ Screens.home = () => {
   const ss = [...m.sessions].sort((a, b) => b.date - a.date);
   return `
   <header class="bar"><div class="brand">🏐 VoleyStats</div><span class="grow"></span>
-    <button data-a="editTeam">${esc(m.team)} ✎</button></header>
+    <button class="teambtn" data-a="teams">👥 <b>${esc(m.team)}</b> ▾</button></header>
   <main class="pad">
+    ${Store.teams.list.length > 1 ? `<div class="teamtabs">${Store.teams.list.map(t =>
+      `<button class="${t.id === Store.teams.cur ? 'on' : ''}" data-a="teamSw" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div>` : ''}
     ${IS_IOS && !IS_STANDALONE ? `<div class="install"><span style="font-size:1.6rem">📲</span><div><b>Instálala en el iPad:</b> pulsa
       <b>Compartir</b> (□↑) en Safari → <b>Añadir a pantalla de inicio</b>. Así se abre a pantalla completa, funciona sin internet y los datos quedan protegidos.</div></div>` : ''}
     <div class="bigbtns">
@@ -822,22 +865,49 @@ function csvAttendance() {
   }
   saveFile(`voley_asistencia_${stamp()}.csv`, toCSV(out), 'text/csv');
 }
+// Copia de seguridad de TODOS los equipos (v2). Las copias antiguas (v1) traen un solo equipo.
 function backup() {
-  const m = Store.meta;
-  const data = { app: 'voleystats', v: 1, exported: Date.now(), team: m.team, players: m.players,
-    sessions: m.sessions.map(x => Store.get(x.id)).filter(Boolean) };
+  const back = Store.teams.cur;
+  const teams = Store.teams.list.map(t => {
+    Store.loadTeam(t.id);
+    const m = Store.meta;
+    return { name: m.team, players: m.players, sessions: m.sessions.map(x => Store.get(x.id)).filter(Boolean) };
+  });
+  Store.loadTeam(back);
+  const data = { app: 'voleystats', v: 2, exported: Date.now(), teams };
   saveFile(`voleystats_copia_${stamp()}.json`, JSON.stringify(data), 'application/json');
+}
+function mergeTeam(t) {
+  const m = Store.meta;
+  if (t.name && (m.team === 'Mi equipo' || !m.team)) m.team = t.name;
+  for (const p of t.players || []) { const i = m.players.findIndex(x => x.id === p.id); if (i >= 0) m.players[i] = p; else m.players.push(p); }
+  Store.saveMeta();
+  for (const s of t.sessions || []) Store.save(s);
 }
 function importData(text) {
   let d;
   try { d = JSON.parse(text); } catch (e) { return toast('El archivo no es válido', 'bad'); }
   if (!d || d.app !== 'voleystats') return toast('No es una copia de VoleyStats', 'bad');
-  const m = Store.meta;
-  if (d.team && (m.team === 'Mi equipo' || !m.team)) m.team = d.team;
-  for (const p of d.players || []) { const i = m.players.findIndex(x => x.id === p.id); if (i >= 0) m.players[i] = p; else m.players.push(p); }
-  Store.saveMeta();
-  for (const s of d.sessions || []) Store.save(s);
-  toast(`Importado: ${(d.players || []).length} jugadores, ${(d.sessions || []).length} sesiones`, 'ok');
+  if (!Array.isArray(d.teams)) { // copia antigua de un solo equipo → al equipo activo
+    mergeTeam({ name: d.team, players: d.players, sessions: d.sessions });
+    toast(`Importado en ${Store.meta.team}: ${(d.players || []).length} jugadores, ${(d.sessions || []).length} sesiones`, 'ok');
+    return render();
+  }
+  const back = Store.teams.cur;
+  const norm = s => String(s || '').trim().toLowerCase();
+  // un equipo vacío sin nombre propio (tablet recién instalada) se aprovecha para el primero que llegue
+  let spare = !Store.meta.players.length && !Store.meta.sessions.length && Store.meta.team === 'Mi equipo' ? back : null;
+  for (const t of d.teams) {
+    // mismo nombre → se juntan; si no, equipo nuevo
+    let tt = Store.teams.list.find(x => norm(x.name) === norm(t.name));
+    if (!tt && spare) tt = Store.teams.list.find(x => x.id === spare);
+    if (tt && tt.id === spare) spare = null;
+    if (tt) Store.switchTeam(tt.id); else Store.addTeam(t.name || 'Equipo');
+    mergeTeam(t);
+  }
+  Store.switchTeam(Store.teams.list.some(x => x.id === back) ? back : Store.teams.list[0].id);
+  App.statsSel = null;
+  toast(`Importado: ${d.teams.length} equipo${d.teams.length > 1 ? 's' : ''}`, 'ok');
   render();
 }
 
@@ -846,7 +916,7 @@ function loadDemo() {
   const names = [['1', 'Laura', 'Colocador'], ['4', 'Marta', 'Receptor'], ['7', 'Ane', 'Receptor'], ['9', 'Irene', 'Opuesto'],
     ['11', 'Nerea', 'Central'], ['14', 'Sara', 'Central'], ['5', 'Leire', 'Líbero'], ['3', 'Paula', 'Receptor'], ['12', 'Uxue', 'Central']];
   const ps = names.map(([num, name, pos]) => ({ id: uid(), num, name, pos, active: true }));
-  Store.meta.players.push(...ps); Store.meta.team = 'Mi equipo';
+  Store.meta.players.push(...ps);
   Store.saveMeta();
   const rnd = a => a[Math.floor(Math.random() * a.length)];
   const wg = (w) => { const r = Math.random(); let acc = 0; for (let i = 0; i < 4; i++) { acc += w[i]; if (r < acc) return GR[i]; } return '-'; };
@@ -906,9 +976,44 @@ const A = {
   mText: () => { const v = $('#m-input').value.trim(); closeModal(v || null); },
   mSug: d => closeModal(d.v),
 
+  // equipos
+  teams() {
+    const L = Store.teams.list;
+    modal(`<h2>Equipos</h2>
+      <p class="hint" style="margin-top:0">Cada equipo tiene su propia plantilla, sesiones y estadísticas.</p>
+      <div class="tlist">${L.map(t => `<div class="trow ${t.id === Store.teams.cur ? 'on' : ''}">
+        <button class="tname" data-a="teamSw" data-id="${t.id}">${t.id === Store.teams.cur ? '✔ ' : ''}${esc(t.name)}</button>
+        ${t.id === Store.teams.cur ? `<button data-a="editTeam">✎ Renombrar</button>
+        ${L.length > 1 ? `<button class="danger" data-a="delTeam" data-id="${t.id}">🗑</button>` : ''}` : ''}</div>`).join('')}</div>
+      <div class="mbtns"><button data-a="mCancel">Cerrar</button><button class="primary" data-a="addTeam">＋ Nuevo equipo</button></div>`);
+  },
+  teamSw(d) {
+    if (d.id !== Store.teams.cur) {
+      Store.switchTeam(d.id);
+      App.statsSel = null; App.statsF = { set: null, drill: null }; App.draft = null;
+      toast('Equipo: ' + Store.meta.team, 'ok');
+    }
+    go('home');
+  },
+  async addTeam() {
+    const v = await askText('Nombre del nuevo equipo', '', [], 'Ej.: Senior B masculino');
+    if (!v) return A.teams();
+    Store.addTeam(v);
+    App.statsSel = null; App.statsF = { set: null, drill: null }; App.draft = null;
+    toast('Equipo creado: ' + v + '. Añade sus jugadores en Plantilla.', 'ok');
+    go('home');
+  },
   async editTeam() {
-    const v = await askText('Nombre de tu equipo', Store.meta.team);
-    if (v) { Store.meta.team = v; Store.saveMeta(); render(); }
+    const v = await askText('Nombre del equipo', Store.meta.team);
+    if (v) { Store.renameTeam(v); render(); }
+  },
+  async delTeam(d) {
+    const n = Store.meta.sessions.length, p = Store.meta.players.length;
+    if (!await ask('Borrar equipo', `¿Borrar <b>${esc(Store.meta.team)}</b> con sus ${p} jugadores y ${n} sesiones? No se puede deshacer (haz antes una copia de seguridad).`, 'Borrar equipo', true)) return A.teams();
+    Store.deleteTeam(d.id);
+    App.statsSel = null; App.draft = null;
+    toast('Equipo borrado', 'ok');
+    go('home');
   },
   demo: () => loadDemo(),
   backup: () => backup(),

@@ -22,6 +22,7 @@ adb install -r VoleyStats.apk
 ```
 
 ## Uso rápido
+- **Equipos**: botón 👥 arriba a la derecha → crear, renombrar o borrar equipos. Con 2 o más, aparecen pestañas en Inicio para cambiar de un toque. Cada equipo tiene su plantilla, sesiones y estadísticas.
 - **Plantilla**: dorsal, nombre y posición.
 - **Partido**: alineación (P1–P6 + líbero) → toca **jugador** y luego **valoración** (2 toques).
   - El marcador se lleva solo: Ace / Ataque punto / Bloqueo punto = punto nuestro; cualquier «Error» = punto rival.
@@ -30,7 +31,7 @@ adb install -r VoleyStats.apk
   - ↶ Deshacer siempre exacto, ⇄ Cambio, 📌 Fijar jugador.
 - **Entreno**: «Campo completo» (igual que partido, sin marcador) o «Foco» en 1–3 jugadores (**1 toque** por acción). Se puede etiquetar por ejercicio.
 - **Estadísticas**: elige una o varias sesiones, filtra por set o ejercicio, toca un jugador para ver detalle y evolución. Exporta a CSV (se abre en Excel) en `Descargas/VoleyStats`.
-- **Copia de seguridad**: exporta/importa un `.json` (también sirve para juntar datos de dos tablets).
+- **Copia de seguridad**: exporta/importa un `.json` con todos los equipos (los de igual nombre se juntan; también sirve para juntar datos de dos tablets).
 
 Valoraciones: `#` perfecto/punto · `+` bueno · `-` malo · `=` error.
 Pos = (#+ +)/total · Efic = (# − =)/total.
