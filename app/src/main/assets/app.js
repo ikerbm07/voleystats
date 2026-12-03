@@ -79,6 +79,8 @@ function activePlayers() {
 }
 function pnum(id) { const p = Store.player(id); return p ? p.num : '?'; }
 function plabel(id) { const p = Store.player(id); return p ? `#${p.num} ${p.name}` : 'Jugador'; }
+// Quién vino a un entreno. Los entrenos antiguos (sin lista) cuentan a los jugadores registrados.
+function attendanceOf(s) { return s.attend || s.players || []; }
 function summaryOf(s) {
   let result;
   if (s.type === 'match') {
@@ -86,7 +88,7 @@ function summaryOf(s) {
     result = `${st.setsUs}-${st.setsThem}`;
     if (st.inSet) result += ` (${st.us}-${st.them})`;
   } else {
-    result = s.events.filter(e => e.k === 'act').length + ' acciones';
+    result = `✅ ${attendanceOf(s).length} · ${s.events.filter(e => e.k === 'act').length} acciones`;
   }
   return { id: s.id, type: s.type, title: s.title, date: s.date, closed: !!s.closed, result };
 }
@@ -329,8 +331,12 @@ Screens.setupTraining = () => {
     <p class="hint">${d.mode === 'focus'
       ? 'Cada jugador tiene su propio panel: <b>un solo toque</b> por acción. Ideal para trabajo individual o por parejas.'
       : 'Toca jugador y después la valoración. Sirve para ejercicios de equipo o 6 vs 6.'}</p>
-    <h3>Jugadores (${d.players.length}) <button class="sm" data-a="drAll">Todos</button><button class="sm" data-a="drNone">Ninguno</button></h3>
-    ${playerChips(d.players)}
+    <h3>✅ Asistencia: ${d.attend.length} de ${activePlayers().length}
+      <button class="sm" data-a="drAttAll">Todos</button><button class="sm" data-a="drAttNone">Ninguno</button></h3>
+    <div class="chips">${activePlayers().map(p => `<button class="chip ${d.attend.includes(p.id) ? 'on' : ''}" data-a="drAtt" data-id="${p.id}"><b>${esc(p.num)}</b>${esc(p.name)}</button>`).join('')}</div>
+    <p class="hint">Toca a quien <b>no</b> ha venido. Si alguien llega tarde, lo marcas durante el entreno con el botón ✅.</p>
+    ${d.mode === 'focus' ? `<h3>🔍 Jugadores en foco (${d.players.length} de máx. 3)</h3>
+      <div class="chips">${activePlayers().filter(p => d.attend.includes(p.id)).map(p => `<button class="chip ${d.players.includes(p.id) ? 'on' : ''}" data-a="drTgl" data-id="${p.id}"><b>${esc(p.num)}</b>${esc(p.name)}</button>`).join('')}</div>` : ''}
     <h3>Fundamentos</h3>
     ${skillChips(d.skills)}
     <label>Ejercicio inicial<input id="f-drill" class="in" value="${esc(d.drill)}" placeholder="p. ej. Recepción en zona 5"></label>
@@ -486,6 +492,7 @@ function liveTraining(s, st) {
       <button data-a="home">◀</button>
       <div class="ttl">${esc(s.title)}</div>
       <button data-a="drill">🎯 Ejercicio: <b>${esc(drill)}</b></button>
+      <button data-a="attEdit">✅ ${attendanceOf(s).length}</button>
       <span class="grow"></span><small>${nAct} acciones</small>
       <button data-a="undo">↶ Deshacer</button>
       <button data-a="liveStats">📊</button>
@@ -523,9 +530,10 @@ function closedView(s, st) {
     <div class="card"><h2>${s.type === 'match' ? '🏆 Partido finalizado' : '🎯 Entreno terminado'}</h2>
       ${s.type === 'match' ? `<p style="font-size:2rem;font-weight:800">${esc(Store.meta.team)} ${st.setsUs} – ${st.setsThem} ${esc(s.opp)}</p>
         <div class="setres">${st.sets.map(x => `<span class="${x.us > x.them ? 'w' : 'l'}">${x.us}-${x.them}</span>`).join('')}</div>`
-        : `<p>${s.events.filter(e => e.k === 'act').length} acciones registradas</p>`}
+        : `<p>✅ ${attendanceOf(s).length} asistentes · ${s.events.filter(e => e.k === 'act').length} acciones registradas</p>`}
       <div class="mbtns" style="justify-content:flex-start">
         <button class="primary" data-a="statsS" data-id="${s.id}">📊 Ver estadísticas</button>
+        ${s.type === 'training' ? '<button data-a="attEdit">✅ Asistencia</button>' : ''}
         <button data-a="reopen">↺ Reabrir</button>
       </div></div>
   </main>`;
@@ -627,11 +635,42 @@ function pointsCard(p) {
     <div><h3>Puntos del rival (${tt})</h3>${hbars([['Error saque', th.S], ['Error recepción', th.R], ['Error ataque', th.A], ['Error bloqueo', th.B], ['Error defensa', th.D], ['Error colocación', th.E], ['Punto del rival', th.OP]], 'var(--them)')}</div>
   </div>`;
 }
+/* ---------- Asistencia a entrenos ---------- */
+const shortDate = ts => new Date(ts).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' });
+function attendanceData(sel) {
+  const tr = sel.filter(s => s.type === 'training').sort((a, b) => a.date - b.date);
+  const ids = activePlayers().map(p => p.id);
+  tr.forEach(s => attendanceOf(s).forEach(id => { if (!ids.includes(id)) ids.push(id); }));
+  const rows = ids.map(id => {
+    const marks = tr.map(s => attendanceOf(s).includes(id));
+    return { id, marks, n: marks.filter(Boolean).length };
+  }).sort((a, b) => b.n - a.n || (+pnum(a.id) || 999) - (+pnum(b.id) || 999));
+  return { tr, rows };
+}
+function attendanceCard(sel) {
+  const { tr, rows } = attendanceData(sel);
+  if (!tr.length) return '';
+  const total = tr.length;
+  const media = Math.round(rows.reduce((a, r) => a + r.n, 0) / total);
+  return `<div class="card"><h2>✅ Asistencia a entrenos <small>${total} entreno${total > 1 ? 's' : ''} · media de ${media} jugadores</small></h2>
+    <div class="tscroll"><table class="st">
+      <tr><th class="pl">Jugador</th><th>Asistencias</th><th>Faltas</th><th style="min-width:150px">%</th>
+        ${tr.map(s => `<th title="${esc(s.title)}">${shortDate(s.date)}</th>`).join('')}</tr>
+      ${rows.map(r => {
+        const p = r.n / total, cls = p >= .8 ? 'good' : p < .5 ? 'bad' : '';
+        return `<tr class="pr" data-a="pDetail" data-id="${r.id}"><td class="pl">${esc(plabel(r.id))}</td>
+          <td><b>${r.n}</b> / ${total}</td><td class="${total - r.n ? '' : 'z'}">${total - r.n}</td>
+          <td><div class="abar ${cls}"><i style="width:${p * 100}%"></i><span>${pctTxt(p)}</span></div></td>
+          ${r.marks.map(m => `<td class="${m ? 'ok' : 'no'}">${m ? '✓' : '✗'}</td>`).join('')}</tr>`;
+      }).join('')}
+    </table></div>
+    <p class="hint">Recuento de los entrenos seleccionados a la izquierda: pulsa <b>Entrenos</b> para ver toda la temporada.</p></div>`;
+}
 function statsBody(sel, f) {
   App.statsCtx = { ids: sel.map(s => s.id), f: Object.assign({}, f) };
   const data = collect(sel, f);
   const matches = sel.filter(s => s.type === 'match');
-  let html = `<div class="card"><h2>👥 Jugadores</h2>${playerTable(data)}</div>
+  let html = `${attendanceCard(sel)}<div class="card"><h2>👥 Jugadores</h2>${playerTable(data)}</div>
     <div class="card"><h2>📈 Equipo por fundamento</h2>${teamCard(data.team)}</div>`;
   if (matches.length && !f.drill) {
     html += `<div class="card"><h2>🏆 Origen de los puntos</h2>${pointsCard(data.pts)}
@@ -655,7 +694,7 @@ Screens.stats = () => {
   const nsets = single ? Math.max(0, ...single.events.filter(e => e.k === 'set').map(e => e.n)) : 0;
   return `
   <header class="bar"><button data-a="home">◀</button><h1>Estadísticas</h1><span class="grow"></span>
-    <button data-a="csvActs">⬇ CSV acciones</button><button data-a="csvSum">⬇ CSV resumen</button></header>
+    <button data-a="csvAtt">⬇ CSV asistencia</button><button data-a="csvActs">⬇ CSV acciones</button><button data-a="csvSum">⬇ CSV resumen</button></header>
   <div class="stats">
     <aside class="sside">
       <div class="q"><button class="sm" data-a="sq" data-q="last">Última</button><button class="sm" data-a="sq" data-q="match">Partidos</button>
@@ -676,8 +715,11 @@ Screens.stats = () => {
 function playerDetail(id) {
   const ctx = App.statsCtx; if (!ctx) return;
   const sel = ctx.ids.map(x => Store.get(x)).filter(Boolean).sort((a, b) => a.date - b.date);
-  const c = collect(sel, ctx.f).players[id];
-  if (!c) return;
+  const c = collect(sel, ctx.f).players[id] || blank();
+  const att = attendanceData(sel);
+  const ar = att.rows.find(r => r.id === id);
+  const attLine = att.tr.length ? `<p>✅ Asistencia a entrenos: <b>${ar ? ar.n : 0} de ${att.tr.length}</b> (${pctTxt((ar ? ar.n : 0) / att.tr.length)})
+    ${ar && ar.n < att.tr.length ? `<br><small>Faltó: ${att.tr.filter((s, i) => !ar.marks[i]).map(s => shortDate(s.date)).join(', ')}</small>` : ''}</p>` : '';
   const mat = SKILLS.filter(sk => c[sk.id].n).map(sk => {
     const x = c[sk.id];
     return `<tr><td class="pl"><b>${sk.name}</b></td><td>${x.n}</td>${GR.map(g => `<td>${x[g]} <small>${pctTxt(x[g] / x.n)}</small></td>`).join('')}
@@ -692,8 +734,10 @@ function playerDetail(id) {
     return `<td class="${cls}">${pctTxt(v)} <small>/${cc.n}</small></td>`;
   };
   modal(`<h2>${esc(plabel(id))} <small>${esc((Store.player(id) || {}).pos || '')}</small></h2>
-    <p>Puntos: <b>${totPts(c)}</b> · Errores: <b>${totErr(c)}</b> · Balance: <b>${totPts(c) - totErr(c)}</b></p>
-    <div class="tscroll"><table class="st"><tr><th class="pl">Fundamento</th><th>Total</th>${GR.map(g => `<th>${g}</th>`).join('')}<th>Clave</th></tr>${mat}</table></div>
+    ${attLine}
+    ${mat ? `<p>Puntos: <b>${totPts(c)}</b> · Errores: <b>${totErr(c)}</b> · Balance: <b>${totPts(c) - totErr(c)}</b></p>
+    <div class="tscroll"><table class="st"><tr><th class="pl">Fundamento</th><th>Total</th>${GR.map(g => `<th>${g}</th>`).join('')}<th>Clave</th></tr>${mat}</table></div>`
+      : '<p class="hint">Sin acciones registradas en la selección.</p>'}
     ${evo.length > 1 ? `<h3>Evolución por sesión</h3><div class="tscroll"><table class="st">
       <tr><th class="pl">Sesión</th><th>Pts</th>${SKILLS.map(sk => `<th>${sk.name}<br><small>${KEY[sk.id].lbl}</small></th>`).join('')}</tr>
       ${evo.map(x => `<tr><td class="pl">${x.s.type === 'match' ? '🏆' : '🎯'} ${esc(x.s.title)} <small>${fmtDate(x.s.date)}</small></td><td>${totPts(x.c)}</td>${SKILLS.map(sk => evoCell(x.c, sk.id)).join('')}</tr>`).join('')}
@@ -768,6 +812,16 @@ function csvSummary() {
   rows.push(line(data.team, '', 'EQUIPO'));
   saveFile(`voley_resumen_${stamp()}.csv`, toCSV(rows), 'text/csv');
 }
+function csvAttendance() {
+  const { tr, rows } = attendanceData(statsSessions());
+  if (!tr.length) return toast('Selecciona algún entreno (botón «Entrenos»)', 'bad');
+  const out = [['Dorsal', 'Jugador', 'Asistencias', 'Total entrenos', 'Faltas', '% asistencia', ...tr.map(s => `${fmtDate(s.date)} ${s.title}`)]];
+  for (const r of rows) {
+    const p = Store.player(r.id) || {};
+    out.push([p.num ?? '', p.name ?? '', r.n, tr.length, tr.length - r.n, pctTxt(r.n / tr.length), ...r.marks.map(m => m ? 'Sí' : 'No')]);
+  }
+  saveFile(`voley_asistencia_${stamp()}.csv`, toCSV(out), 'text/csv');
+}
 function backup() {
   const m = Store.meta;
   const data = { app: 'voleystats', v: 1, exported: Date.now(), team: m.team, players: m.players,
@@ -823,7 +877,14 @@ function loadDemo() {
   Store.save(s);
   // entreno de ejemplo
   const t = { id: uid(), type: 'training', title: 'Entreno técnico', date: Date.now() - 86400000, mode: 'focus',
-    players: [ps[1].id, ps[2].id], skills: ['R', 'A'], events: [] };
+    players: [ps[1].id, ps[2].id], attend: ps.filter((p, i) => i !== 8).map(p => p.id), skills: ['R', 'A'], events: [] };
+  // entrenos anteriores con lista de asistencia
+  const rate = [.95, .9, .85, .95, .7, .9, .8, .6, .5];
+  for (let k = 0; k < 7; k++) {
+    const attend = ps.filter((p, i) => Math.random() < rate[i]).map(p => p.id);
+    Store.save({ id: uid(), type: 'training', title: 'Entreno', date: Date.now() - 86400000 * (5 + k * 3.5), mode: 'full',
+      players: attend.slice(), attend, skills: SKILLS.map(x => x.id), events: [], closed: true });
+  }
   for (const d of ['Recepción', 'Ataque']) {
     t.events.push({ k: 'drill', name: d, ts: Date.now() });
     for (let i = 0; i < 40; i++) t.events.push({ k: 'act', p: rnd(t.players), s: d === 'Recepción' ? 'R' : 'A', g: wg([.3, .35, .25, .1]), d, ts: Date.now() });
@@ -879,12 +940,19 @@ const A = {
   },
   newTraining() {
     if (!activePlayers().length) { toast('Primero añade jugadores', 'bad'); return go('roster'); }
-    App.draft = { title: 'Entreno ' + fmtDate(Date.now()), mode: 'full', players: activePlayers().map(p => p.id), skills: SKILLS.map(s => s.id), drill: '' };
+    App.draft = { title: 'Entreno ' + fmtDate(Date.now()), mode: 'full', players: [], attend: activePlayers().map(p => p.id), skills: SKILLS.map(s => s.id), drill: '' };
     go('setupTraining');
   },
   drTgl: d => { syncDraft(); const l = App.draft.players; const i = l.indexOf(d.id); if (i >= 0) l.splice(i, 1); else l.push(d.id); render(); },
   drAll: () => { syncDraft(); App.draft.players = activePlayers().map(p => p.id); render(); },
   drNone: () => { syncDraft(); App.draft.players = []; render(); },
+  drAtt: d => {
+    syncDraft(); const d0 = App.draft, i = d0.attend.indexOf(d.id);
+    if (i >= 0) { d0.attend.splice(i, 1); d0.players = d0.players.filter(x => x !== d.id); } else d0.attend.push(d.id);
+    render();
+  },
+  drAttAll: () => { syncDraft(); App.draft.attend = activePlayers().map(p => p.id); render(); },
+  drAttNone: () => { syncDraft(); App.draft.attend = []; App.draft.players = []; render(); },
   drSk: d => { syncDraft(); const l = App.draft.skills; const i = l.indexOf(d.id); if (i >= 0) { if (l.length > 1) l.splice(i, 1); } else l.push(d.id); render(); },
   drMode: d => {
     syncDraft(); App.draft.mode = d.m;
@@ -903,11 +971,13 @@ const A = {
   },
   createTraining() {
     syncDraft(); const d = App.draft;
-    if (!d.players.length) return toast('Elige al menos un jugador', 'bad');
-    if (d.mode === 'focus' && d.players.length > 3) return toast('En modo foco elige 1, 2 o 3 jugadores', 'bad');
-    const order = activePlayers().map(p => p.id).filter(id => d.players.includes(id));
+    if (!d.attend.length) return toast('Marca quién ha venido al entreno', 'bad');
+    if (d.mode === 'focus' && (!d.players.length || d.players.length > 3)) return toast('En modo foco elige 1, 2 o 3 jugadores', 'bad');
+    const roster = activePlayers().map(p => p.id);
+    const attend = roster.filter(id => d.attend.includes(id));
+    const order = d.mode === 'focus' ? roster.filter(id => d.players.includes(id)) : attend.slice();
     const s = { id: uid(), type: 'training', title: d.title.trim() || 'Entreno', date: Date.now(), mode: d.mode,
-      players: order, skills: SKILLS.map(x => x.id).filter(id => d.skills.includes(id)), events: [] };
+      players: order, attend, skills: SKILLS.map(x => x.id).filter(id => d.skills.includes(id)), events: [] };
     if (d.drill.trim()) s.events.push({ k: 'drill', name: d.drill.trim(), ts: Date.now() });
     Store.save(s); go('live', { id: s.id });
   },
@@ -923,6 +993,35 @@ const A = {
     }
   },
   reopen() { const s = cur(); s.closed = false; Store.save(s); render(); },
+
+  // asistencia de un entreno (también se puede corregir después)
+  attEdit() {
+    const s = cur(); const at = attendanceOf(s);
+    const ids = activePlayers().map(p => p.id);
+    at.forEach(id => { if (!ids.includes(id)) ids.push(id); });
+    modal(`<h2>✅ Asistencia — ${esc(s.title)}</h2>
+      <p class="hint">Han venido <b>${at.length}</b> de ${activePlayers().length}. Toca para marcar o desmarcar.</p>
+      <div class="chips">${ids.map(id => `<button class="chip ${at.includes(id) ? 'on' : ''}" data-a="attTgl" data-id="${id}"><b>${esc(pnum(id))}</b>${esc((Store.player(id) || {}).name || '')}</button>`).join('')}</div>
+      <div class="mbtns"><button class="primary" data-a="mCancel">Listo</button></div>`);
+  },
+  attTgl(d) {
+    const s = cur();
+    if (!s.attend) s.attend = attendanceOf(s).slice();
+    const i = s.attend.indexOf(d.id);
+    if (i >= 0) {
+      s.attend.splice(i, 1);
+      // en campo completo, deja de aparecer en pista si no tiene acciones
+      if (s.mode !== 'focus' && !s.events.some(e => e.k === 'act' && e.p === d.id)) s.players = s.players.filter(x => x !== d.id);
+    } else {
+      s.attend.push(d.id);
+      if (s.mode !== 'focus' && !s.players.includes(d.id)) s.players.push(d.id);
+    }
+    const order = activePlayers().map(p => p.id);
+    const byRoster = (a, b) => (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999);
+    s.attend.sort(byRoster); s.players.sort(byRoster);
+    Store.save(s); vibrate(8);
+    A.attEdit(); render();
+  },
 
   // directo: selección
   tile(d) {
@@ -1061,6 +1160,7 @@ const A = {
   pDetail: d => playerDetail(d.id),
   csvActs: () => csvActions(),
   csvSum: () => csvSummary(),
+  csvAtt: () => csvAttendance(),
 };
 
 function afterRecord(s, before, st, pid) {

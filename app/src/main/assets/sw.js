@@ -1,6 +1,6 @@
 // Service worker de VoleyStats: guarda la app para que funcione sin internet.
 // Al publicar cambios, sube el número de versión para que el iPad descargue la nueva.
-const VERSION = 'voleystats-v1';
+const VERSION = 'voleystats-v2';
 const FILES = ['./', './index.html', './app.css', './app.js', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

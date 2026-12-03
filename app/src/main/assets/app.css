@@ -181,6 +181,13 @@ table.st tr.tot td { font-weight: 700; border-top: 2px solid var(--mut); }
 td.hi { color: #4ade80; font-weight: 700; }
 td.lo { color: #f87171; font-weight: 700; }
 td.z { color: #4b5d71; }
+.abar { position: relative; height: 22px; background: var(--panel2); border-radius: 6px; overflow: hidden; }
+.abar i { display: block; height: 100%; background: var(--g2); opacity: .7; }
+.abar.good i { background: var(--g4); }
+.abar.bad i { background: var(--g1); }
+.abar span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; }
+td.ok { color: #4ade80; font-weight: 700; }
+td.no { color: #f87171; opacity: .7; }
 .dist { display: grid; grid-template-columns: 130px minmax(0, 1fr) 110px; gap: 10px; align-items: center; margin-bottom: 8px; }
 .sbar { display: flex; height: 26px; border-radius: 8px; overflow: hidden; background: var(--panel2); }
 .sbar i { display: flex; align-items: center; justify-content: center; font-style: normal; font-size: .8rem; font-weight: 700; min-width: 18px; }
