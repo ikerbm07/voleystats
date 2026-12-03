@@ -31,6 +31,7 @@ adb install -r VoleyStats.apk
   - ↶ Deshacer siempre exacto, ⇄ Cambio, 📌 Fijar jugador.
 - **Entreno**: «Campo completo» (igual que partido, sin marcador) o «Foco» en 1–3 jugadores (**1 toque** por acción). Se puede etiquetar por ejercicio.
 - **Estadísticas**: elige una o varias sesiones, filtra por set o ejercicio, toca un jugador para ver detalle y evolución. Exporta a CSV (se abre en Excel) en `Descargas/VoleyStats`.
+- **Por jugador**: marca uno o varios jugadores y elige sesiones (Todo / Partidos / Entrenos / Últimas 5): comparativa en tabla y una ficha por jugador con asistencia, puntos, errores, reparto de valoraciones por fundamento y evolución.
 - **Copia de seguridad**: exporta/importa un `.json` con todos los equipos (los de igual nombre se juntan; también sirve para juntar datos de dos tablets).
 
 Valoraciones: `#` perfecto/punto · `+` bueno · `-` malo · `=` error.

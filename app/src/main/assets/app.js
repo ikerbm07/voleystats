@@ -280,7 +280,8 @@ Screens.home = () => {
       <button class="big match" data-a="newMatch"><span class="ic">🏆</span>Nuevo partido</button>
       <button class="big train" data-a="newTraining"><span class="ic">🎯</span>Nuevo entreno</button>
       <button class="big" data-a="go" data-to="roster"><span class="ic">👥</span>Plantilla<small>${activePlayers().length} jugadores</small></button>
-      <button class="big" data-a="openStats"><span class="ic">📊</span>Estadísticas</button>
+      <button class="big" data-a="openStats"><span class="ic">📊</span>Estadísticas<small>por sesión</small></button>
+      <button class="big" data-a="openPStats"><span class="ic">🧍</span>Por jugador<small>comparar jugadores</small></button>
     </div>
     <h2>Sesiones</h2>
     ${ss.length ? `<div class="slist">${ss.map(sessionRow).join('')}</div>`
@@ -642,8 +643,8 @@ function cell(v, first) {
   return `<td class="${v ? '' : 'z'}${gs}">${v}</td>`;
 }
 function cellTxt(v) { return v && typeof v === 'object' ? pctTxt(v.p) : v; }
-function playerTable(data) {
-  const ids = Object.keys(data.players).sort((a, b) => (+pnum(a) || 999) - (+pnum(b) || 999));
+function playerTable(data, only) {
+  const ids = (only || Object.keys(data.players)).filter(id => data.players[id] || only).sort((a, b) => (+pnum(a) || 999) - (+pnum(b) || 999));
   if (!ids.length) return '<p class="empty">Sin acciones registradas con este filtro.</p>';
   const row = (c, label, cls, attrs) => `<tr class="${cls}" ${attrs}><td class="pl">${label}</td>
       <td class="gs">${totPts(c)}</td><td>${totErr(c)}</td>${cell(totPts(c) - totErr(c))}
@@ -651,8 +652,8 @@ function playerTable(data) {
   return `<div class="tscroll"><table class="st">
     <tr><th class="pl" rowspan="2">Jugador</th><th class="grp" colspan="3">Total</th>${GROUPS.map(g => `<th class="grp" colspan="${g.cols.length}">${g.name}</th>`).join('')}</tr>
     <tr><th class="gs">Pts</th><th>Err</th><th>+/−</th>${GROUPS.map(g => g.cols.map((c, i) => `<th class="${i === 0 ? 'gs' : ''}">${c[0]}</th>`).join('')).join('')}</tr>
-    ${ids.map(id => row(data.players[id], esc(plabel(id)), 'pr', `data-a="pDetail" data-id="${id}"`)).join('')}
-    ${row(data.team, 'EQUIPO', 'tot', '')}
+    ${ids.map(id => row(data.players[id] || blank(), esc(plabel(id)), 'pr', `data-a="pDetail" data-id="${id}"`)).join('')}
+    ${only ? '' : row(data.team, 'EQUIPO', 'tot', '')}
   </table></div>
   <p class="hint">Toca un jugador para ver su detalle y evolución. Pos = (perfecta+buena)/total · Efic = (punto−error)/total.</p>`;
 }
@@ -768,7 +769,20 @@ function playerDetail(id) {
     return `<tr><td class="pl"><b>${sk.name}</b></td><td>${x.n}</td>${GR.map(g => `<td>${x[g]} <small>${pctTxt(x[g] / x.n)}</small></td>`).join('')}
       <td><b>${keyMetricTxt(sk.id, x).split(' · ')[0]}</b></td></tr>`;
   }).join('');
-  const evo = sel.map(s => ({ s, c: collect([s], ctx.f).players[id] })).filter(x => x.c);
+  const evo = evoTable(sel, id, ctx.f);
+  modal(`<h2>${esc(plabel(id))} <small>${esc((Store.player(id) || {}).pos || '')}</small></h2>
+    ${attLine}
+    ${mat ? `<p>Puntos: <b>${totPts(c)}</b> · Errores: <b>${totErr(c)}</b> · Balance: <b>${totPts(c) - totErr(c)}</b></p>
+    <div class="tscroll"><table class="st"><tr><th class="pl">Fundamento</th><th>Total</th>${GR.map(g => `<th>${g}</th>`).join('')}<th>Clave</th></tr>${mat}</table></div>`
+      : '<p class="hint">Sin acciones registradas en la selección.</p>'}
+    ${evo ? `<h3>Evolución por sesión</h3>${evo}` : '<p class="hint">Selecciona varias sesiones para ver su evolución.</p>'}
+    <div class="mbtns"><button class="primary" data-a="mCancel">Cerrar</button></div>`, { wide: true });
+}
+// Tabla sesión a sesión con la métrica clave de cada fundamento ('' si hay menos de 2 sesiones con datos)
+function evoTable(sel, id, f = {}) {
+  const evo = sel.map(s => ({ s, c: collect([s], f).players[id] })).filter(x => x.c);
+  if (evo.length < 2) return '';
+  const used = SKILLS.filter(sk => evo.some(x => x.c[sk.id].n));
   const evoCell = (x, sid) => {
     const cc = x[sid]; if (!cc.n) return '<td class="z">–</td>';
     const k = KEY[sid], v = k.f(cc);
@@ -776,17 +790,68 @@ function playerDetail(id) {
     const cls = v >= k.hi ? 'hi' : v < k.lo ? 'lo' : '';
     return `<td class="${cls}">${pctTxt(v)} <small>/${cc.n}</small></td>`;
   };
-  modal(`<h2>${esc(plabel(id))} <small>${esc((Store.player(id) || {}).pos || '')}</small></h2>
-    ${attLine}
-    ${mat ? `<p>Puntos: <b>${totPts(c)}</b> · Errores: <b>${totErr(c)}</b> · Balance: <b>${totPts(c) - totErr(c)}</b></p>
-    <div class="tscroll"><table class="st"><tr><th class="pl">Fundamento</th><th>Total</th>${GR.map(g => `<th>${g}</th>`).join('')}<th>Clave</th></tr>${mat}</table></div>`
-      : '<p class="hint">Sin acciones registradas en la selección.</p>'}
-    ${evo.length > 1 ? `<h3>Evolución por sesión</h3><div class="tscroll"><table class="st">
-      <tr><th class="pl">Sesión</th><th>Pts</th>${SKILLS.map(sk => `<th>${sk.name}<br><small>${KEY[sk.id].lbl}</small></th>`).join('')}</tr>
-      ${evo.map(x => `<tr><td class="pl">${x.s.type === 'match' ? '🏆' : '🎯'} ${esc(x.s.title)} <small>${fmtDate(x.s.date)}</small></td><td>${totPts(x.c)}</td>${SKILLS.map(sk => evoCell(x.c, sk.id)).join('')}</tr>`).join('')}
-    </table></div>` : '<p class="hint">Selecciona varias sesiones para ver su evolución.</p>'}
-    <div class="mbtns"><button class="primary" data-a="mCancel">Cerrar</button></div>`, { wide: true });
+  return `<div class="tscroll"><table class="st">
+    <tr><th class="pl">Sesión</th><th>Pts</th>${used.map(sk => `<th>${sk.name}<br><small>${KEY[sk.id].lbl}</small></th>`).join('')}</tr>
+    ${evo.map(x => `<tr><td class="pl">${x.s.type === 'match' ? '🏆' : '🎯'} ${esc(x.s.title)} <small>${fmtDate(x.s.date)}</small></td><td>${totPts(x.c)}</td>${used.map(sk => evoCell(x.c, sk.id)).join('')}</tr>`).join('')}
+  </table></div>`;
 }
+
+/* ---------- Estadísticas por jugador ---------- */
+const PS_Q = [['all', 'Todo'], ['match', 'Partidos'], ['training', 'Entrenos'], ['last5', 'Últimas 5']];
+function psSessions(q) {
+  let all = [...Store.meta.sessions].sort((a, b) => a.date - b.date);
+  if (q === 'match' || q === 'training') all = all.filter(m => m.type === q);
+  if (q === 'last5') all = all.slice(-5);
+  return all.map(m => Store.get(m.id)).filter(Boolean);
+}
+function playerCard(id, sel, data, att) {
+  const c = data.players[id];
+  const ar = att.rows.find(r => r.id === id);
+  const p = Store.player(id) || {};
+  const nses = sel.filter(s => s.events.some(e => e.k === 'act' && e.p === id)).length;
+  const attTxt = att.tr.length ? (() => {
+    const n = ar ? ar.n : 0, r = n / att.tr.length, cls = r >= .8 ? 'good' : r < .5 ? 'bad' : '';
+    return `<div class="pcrow"><span>✅ Asistencia</span><div class="abar ${cls}"><i style="width:${r * 100}%"></i><span>${n} / ${att.tr.length} · ${pctTxt(r)}</span></div></div>`;
+  })() : '';
+  const evo = evoTable(sel, id);
+  return `<div class="card pcard">
+    <h2><span class="pnum">${esc(p.num ?? '?')}</span>${esc(p.name || 'Jugador')} <small>${esc(p.pos || '')}</small>
+      <span class="grow"></span><button class="sm" data-a="psDetail" data-id="${id}">Ver detalle</button></h2>
+    ${attTxt}
+    ${c ? `<div class="kpis"><div><b>${nses}</b><small>sesiones con acciones</small></div><div><b>${totPts(c)}</b><small>puntos</small></div>
+      <div><b>${totErr(c)}</b><small>errores</small></div><div><b>${totPts(c) - totErr(c)}</b><small>balance</small></div></div>
+      ${teamCard(c)}
+      ${evo ? `<details><summary>Evolución por sesión</summary>${evo}</details>` : ''}`
+      : '<p class="hint">Sin acciones registradas en estas sesiones.</p>'}
+  </div>`;
+}
+Screens.pstats = () => {
+  const ps = App.ps || (App.ps = { sel: [], q: 'all' });
+  const players = activePlayers();
+  ps.sel = ps.sel.filter(id => Store.player(id));
+  const sel = psSessions(ps.q);
+  App.statsCtx = { ids: sel.map(s => s.id), f: {} };
+  const data = collect(sel);
+  const att = attendanceData(sel);
+  const chosen = players.map(p => p.id).filter(id => ps.sel.includes(id));
+  return `
+  <header class="bar"><button data-a="home">◀</button><h1>Estadísticas por jugador</h1><span class="grow"></span>
+    <small class="hint" style="margin:0">${esc(Store.meta.team)}</small></header>
+  <div class="stats">
+    <aside class="sside">
+      <div class="q"><button class="sm" data-a="psAll">Todos</button><button class="sm" data-a="psNone">Ninguno</button></div>
+      ${players.map(p => `<button class="scheck ${ps.sel.includes(p.id) ? 'on' : ''}" data-a="psTgl" data-id="${p.id}"><span class="box"></span>
+        <span><b>#${esc(p.num)} ${esc(p.name)}</b><small>${esc(p.pos || '')}</small></span></button>`).join('') || '<p class="hint">No hay jugadores en la plantilla.</p>'}
+    </aside>
+    <section class="smain">
+      <div class="fchips"><small>Sesiones:</small>${PS_Q.map(([k, l]) => `<button class="chip ${ps.q === k ? 'on' : ''}" data-a="psQ" data-q="${k}">${l}</button>`).join('')}
+        <small>${sel.length} sesión${sel.length === 1 ? '' : 'es'}</small></div>
+      ${!chosen.length ? '<p class="empty">Selecciona uno o varios jugadores a la izquierda para ver y comparar sus datos.</p>'
+        : `${chosen.length > 1 ? `<div class="card"><h2>⚖️ Comparativa</h2>${playerTable(data, chosen)}</div>` : ''}
+           <div class="pcards">${chosen.map(id => playerCard(id, sel, data, att)).join('')}</div>`}
+    </section>
+  </div>`;
+};
 
 /* ---------- Exportación ---------- */
 function toCSV(rows) {
@@ -1263,6 +1328,13 @@ const A = {
   },
   sf: d => { App.statsF[d.k] = d.k === 'set' ? (d.v ? +d.v : null) : (d.v || null); render(); },
   pDetail: d => playerDetail(d.id),
+  // estadísticas por jugador
+  openPStats: () => go('pstats'),
+  psTgl: d => { const l = App.ps.sel; const i = l.indexOf(d.id); if (i >= 0) l.splice(i, 1); else l.push(d.id); render(); },
+  psAll: () => { App.ps.sel = activePlayers().map(p => p.id); render(); },
+  psNone: () => { App.ps.sel = []; render(); },
+  psQ: d => { App.ps.q = d.q; render(); },
+  psDetail: d => playerDetail(d.id),
   csvActs: () => csvActions(),
   csvSum: () => csvSummary(),
   csvAtt: () => csvAttendance(),
